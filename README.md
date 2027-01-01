@@ -21,10 +21,20 @@
 
 | Platform | Included embed services | Media tools |
 | :--- | :--- | :--- |
-| **X / Twitter** | `fixupx.com` · `fxtwitter.com` | Post downloads; right-click to copy or download photos |
-| **Instagram** | `zzinstagram.com` · `ddinstagram.com` | Feed posts, reels, carousels and profile/Explore cards |
+| **X / Twitter** | `fixupx.com` · `fxtwitter.com` | Post photos and videos; right-click to copy or download photos |
+| **Instagram** | `zzinstagram.com` · `ddinstagram.com` | Feed posts, reels and the Reels viewer, carousels and profile/Explore cards |
 | **Reddit** | `vxreddit.com` · `rxddit.com` | Videos with audio; current-image or all-image gallery downloads |
-| **TikTok** | `tfxktok.com` · `tnktok.com` | Videos, photo posts and video grid cards; uses the open page's session |
+| **TikTok** | `tfxktok.com` · `tnktok.com` | Videos, photo posts, the For You feed and video grid cards; uses the open page's session |
+
+## What's new in 0.4.2
+
+- **X:** works with X's new web client again. The download button appears in the post's action row, photos and videos download, and **Copy link** rewrites on timelines and post pages.
+- **TikTok:** video downloads work again after TikTok moved its videos to new servers. For You posts that aren't playing yet, such as photo slideshows, now get a download button.
+- **Instagram Reels:** the button stays on the reel you're watching as you scroll up and down, and downloads that reel. In narrow windows it used to download the next one.
+- **Layout:** the button stays inside Reddit's action row, shrinks to an icon when a row is too narrow, and open menus stay on screen while you scroll.
+- **Reliability:** after an update, open tabs tell you to reload the page instead of failing silently, and **Copy link** keeps working after you go back or forward.
+
+See all [releases](https://github.com/mhhassaan/Linklift/releases) for earlier changes.
 
 ## Install
 
@@ -50,6 +60,8 @@ No analytics. Settings stay local, and conversion runs in your browser. **[Priva
 
 - Availability depends on the website and selected embed service. Private, expired, encrypted, live and unsupported streams may be unavailable.
 - If TikTok says media is not available yet, play the video or reopen the post and retry.
+- If a download says Linklift was updated or reloaded, refresh the page.
+- On narrow screens the download button shows only its icon so the site's own buttons keep their space.
 - TikTok video cards resolve the video itself, rather than saving its cover image. Cards without a post link need their preview to load first.
 - Instagram carousels download the displayed item. If the active slide is unclear, choose the media from the download options.
 - Local processing and TikTok transfers support files up to **256 MiB**. GIF conversion supports up to **60 seconds**; use a smaller preset if needed.
