@@ -42,7 +42,7 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
     }schedule();
   }
   function rootsIn(scope){
-    if(!observed.has(scope)){observed.add(scope);observer.observe(scope,{subtree:true,childList:true,attributes:true,attributeFilter:['src','srcset','href','id','aria-hidden','post-id','data-fullname']});}
+    if(!observed.has(scope)){observed.add(scope);observer.observe(scope,{subtree:true,childList:true,attributes:true,attributeFilter:['src','srcset','href','id','aria-hidden','post-id','data-fullname','data-linklift-code']});}
     return platform==='instagram'?instagramRoots(document,window.location):platform==='tiktok'?tiktokRoots(document):[...scope.querySelectorAll(ROOTS[platform])];
   }
   function mediaFor(root){
@@ -292,7 +292,8 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
     pendingFrame=frame(()=>{
       pendingFrame=0;if(disposed)return;const refit=resized;resized=false;
       for(const c of controls.values()){positionControl(c);if(refit)fit(c);if(!c.form.hidden){if(anchored(c))positionMenu(c);else closeControl(c);}}
-      if(platform==='tiktok')schedule();
+      // Feed viewers swap the active post on scroll without other DOM changes.
+      if(platform==='tiktok'||platform==='instagram')schedule();
     });
   }
   function releasePage(operationId){window.postMessage({channel:MEDIA_CHANNEL,type:'tiktok-download-release',operationId},window.location.origin);const pending=pageRequests.get(operationId);if(pending){pageRequests.delete(operationId);window.clearTimeout(pending.timer);pending.reject(new Error('CANCELLED'));}}

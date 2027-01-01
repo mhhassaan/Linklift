@@ -65,3 +65,38 @@ test('an orphaned content script explains that the page must be reloaded',async(
     assert.match(host.shadowRoot.querySelector('.status').textContent,/Reload this page/);
   }finally{app.dispose();dom.window.close();}
 });
+
+// Instagram Reels viewer: several reels mounted, no post links, and in the
+// narrow layout the URL names the next reel rather than the playing one.
+import {reactPostCode,annotateReels} from '../src/download/page.js';
+import {instagramRoots,instagramPostId} from '../src/download/dom.js';
+const reel=i=>`<div class="item" id="item${i}" style="display:flex"><div class="player"><video src="blob:https://www.instagram.com/${i}"></video></div><div class="rail" style="display:flex;flex-direction:column"><div role="button"><svg aria-label="Like"></svg></div><div role="button"><svg aria-label="Comment"></svg></div><div role="button"><svg aria-label="Share"></svg></div></div></div>`;
+function reelsDom(url){
+  const dom=new JSDOM(`<main role="main">${[0,1,2].map(reel).join('')}</main>`,{url});
+  // Item 0 is mostly scrolled away, item 1 fills the screen, item 2 peeks in.
+  const tops=[-600,60,760];dom.window.innerHeight=844;dom.window.innerWidth=390;
+  dom.window.document.querySelectorAll('.item').forEach((item,i)=>{const box=()=>({top:tops[i],bottom:tops[i]+700,left:0,right:390,width:390,height:700});item.getBoundingClientRect=box;for(const n of item.querySelectorAll('*'))n.getBoundingClientRect=box;});
+  return dom;
+}
+
+test('Reels: React data tags each video with its own code for the isolated world',()=>{
+  const dom=new JSDOM('<div id="outer"><div id="inner"><video></video></div></div>');const video=dom.window.document.querySelector('video');
+  video.__reactFiber$abc={memoizedProps:{className:'v'},return:{memoizedProps:{}}};
+  dom.window.document.querySelector('#outer').__reactFiber$abc={memoizedProps:{media:{code:'DhjTcayhTdq'},items:[{code:'WRONG'}]}};
+  assert.equal(reactPostCode(video),'DhjTcayhTdq');
+  annotateReels(dom.window.document);assert.equal(video.getAttribute('data-linklift-code'),'DhjTcayhTdq');
+  delete dom.window.document.querySelector('#outer').__reactFiber$abc;annotateReels(dom.window.document);assert.equal(video.hasAttribute('data-linklift-code'),false);
+});
+
+test('Reels: one control, on the most visible reel, identified by its own code rather than the URL',()=>{
+  const dom=reelsDom('https://www.instagram.com/reels/NEXTREEL99/'),doc=dom.window.document;
+  doc.querySelectorAll('video').forEach((v,i)=>v.setAttribute('data-linklift-code','REEL'+i+'abcde'));
+  const roots=instagramRoots(doc,dom.window.location);
+  assert.equal(roots.length,1);assert.equal(roots[0].id,'item1');
+  assert.equal(instagramPostId(roots[0],dom.window.location),'REEL1abcde');
+});
+
+test('Reels: without React data the visible reel still gets the control and falls back to the URL code',()=>{
+  const dom=reelsDom('https://www.instagram.com/reels/URLREEL123/'),roots=instagramRoots(dom.window.document,dom.window.location);
+  assert.equal(roots.length,1);assert.equal(roots[0].id,'item1');assert.equal(instagramPostId(roots[0],dom.window.location),'URLREEL123');
+});

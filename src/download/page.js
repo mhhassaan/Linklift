@@ -3,6 +3,33 @@ import {platformFor,MEDIA_CHANNEL,normalizeItem} from './model.js';
 import {instagramCode} from './dom.js';
 import {installPageTransfer} from './page-transfer.js';
 
+// Instagram's Reels viewer mounts several reels without post links, and in its
+// narrow layout the URL already names the next reel. Only the page world can see
+// each reel's own code in React's data, so publish it as a DOM attribute that
+// the isolated content script can read. Missing data falls back to the URL.
+export const REEL_CODE_ATTRIBUTE='data-linklift-code';
+export function reactPostCode(element){
+  let budget=600;
+  for(let node=element,depth=0;node&&depth<25&&budget>0;node=node.parentElement,depth++){
+    const key=Object.keys(node).find(name=>name.startsWith('__reactFiber$'));if(!key)continue;
+    for(let fiber=node[key],steps=0;fiber&&steps<40&&budget>0;fiber=fiber.return,steps++,budget--){
+      const props=fiber.memoizedProps;if(!props||typeof props!=='object')continue;
+      for(const value of Object.values(props)){
+        if(!value||typeof value!=='object'||Array.isArray(value))continue;
+        const code=value.code||value.media?.code||value.shortcode;
+        if(typeof code==='string'&&/^[-\w]{5,40}$/.test(code))return code;
+      }
+    }
+  }
+  return null;
+}
+export function annotateReels(document){
+  for(const video of document.querySelectorAll('video')){
+    let code=null;try{code=reactPostCode(video);}catch{}
+    if(code){if(video.getAttribute(REEL_CODE_ATTRIBUTE)!==code)video.setAttribute(REEL_CODE_ATTRIBUTE,code);}
+    else if(video.hasAttribute(REEL_CODE_ATTRIBUTE))video.removeAttribute(REEL_CODE_ATTRIBUTE);
+  }
+}
 // This observer has no extension privileges. Only normalized media URLs leave
 // the page world; response bodies, request headers and account data do not.
 export function observeMedia(window){
@@ -52,7 +79,7 @@ export function observeMedia(window){
     try{const target=new URL(url,window.location.href);if(watched(target))this.addEventListener('load',()=>{try{if(this.responseType==='json')ingest(this.response);else if((this.responseType===''||this.responseType==='text')&&this.responseText.length<4*1024*1024)ingest(JSON.parse(this.responseText));}catch{}},{once:true});}catch{}
     return Reflect.apply(xhrOpen,this,[method,url,...args]);
   };
-  function scripts(){scheduled=false;for(const script of window.document.querySelectorAll('script[type="application/json"],script[type="application/ld+json"],script#SIGI_STATE,script#__NEXT_DATA__,script#__UNIVERSAL_DATA_FOR_REHYDRATION__')){
+  function scripts(){scheduled=false;if(platform==='instagram')annotateReels(window.document);for(const script of window.document.querySelectorAll('script[type="application/json"],script[type="application/ld+json"],script#SIGI_STATE,script#__NEXT_DATA__,script#__UNIVERSAL_DATA_FOR_REHYDRATION__')){
     if(seenScripts.has(script)||!script.textContent||script.textContent.length>4*1024*1024)continue;seenScripts.add(script);ingestText(script.textContent);
   }}
   const observer=new window.MutationObserver(()=>{if(!scheduled){scheduled=true;window.setTimeout(scripts,100);}});observer.observe(window.document,{childList:true,subtree:true});scripts();
