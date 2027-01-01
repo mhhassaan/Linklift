@@ -3,7 +3,7 @@ import {socialPlatform} from '../shared/social.js';
 export const DOWNLOAD_KEY='linklift.downloads';
 export const MEDIA_CHANNEL='linklift.media.v1';
 export const MAX_MEDIA_BYTES=256*1024*1024;
-export const CDN_HOSTS={x:['pbs.twimg.com','video.twimg.com'],instagram:['cdninstagram.com','fbcdn.net'],reddit:['i.redd.it','preview.redd.it','external-preview.redd.it','v.redd.it','packaged-media.redd.it'],tiktok:['tiktokcdn.com','tiktokcdn-us.com','tiktokcdn-eu.com','tiktokv.com','tiktokv.us','byteoversea.com','ibytedtos.com','v16-webapp-prime.tiktok.com','v19-webapp-prime.tiktok.com']};
+export const CDN_HOSTS={x:['pbs.twimg.com','video.twimg.com'],instagram:['cdninstagram.com','fbcdn.net'],reddit:['i.redd.it','preview.redd.it','external-preview.redd.it','v.redd.it','packaged-media.redd.it'],tiktok:['tiktokcdn.com','tiktokcdn-us.com','tiktokcdn-eu.com','tiktokv.com','tiktokv.us','byteoversea.com','ibytedtos.com','v16-webapp-prime.tiktok.com','v19-webapp-prime.tiktok.com','v16-webapp-prime.us.tiktok.com','v19-webapp-prime.us.tiktok.com']};
 export const platformFor=url=>isXUrl(url)?'x':socialPlatform(url);
 export function safeMediaUrl(platform,input){
   if(typeof input!=='string'||input.length>4096)throw new Error('INVALID_MEDIA');

@@ -30,6 +30,25 @@ export function annotateReels(document){
     else if(video.hasAttribute(REEL_CODE_ATTRIBUTE))video.removeAttribute(REEL_CODE_ATTRIBUTE);
   }
 }
+// TikTok's For You feed shares one action rail between posts, and a post's
+// player (which carries its id) mounts only once it is about to play, so photo
+// posts and not-yet-loaded videos have no id in the DOM. Each feed card's React
+// props hold its own id; publish it the same way as Instagram reel codes.
+export function reactItemId(card){
+  const key=Object.keys(card).find(name=>name.startsWith('__reactFiber$'));if(!key)return null;
+  for(let fiber=card[key],steps=0;fiber&&steps<8;fiber=fiber.return,steps++){
+    const props=fiber.memoizedProps;if(!props||typeof props!=='object')continue;
+    for(const name of ['id','itemId']){const value=props[name];if((typeof value==='string'||typeof value==='number')&&/^\d{1,30}$/.test(String(value)))return String(value);}
+  }
+  return null;
+}
+export function annotateTikTok(document){
+  for(const card of document.querySelectorAll('[data-e2e="recommend-list-item-container"]')){
+    let id=null;try{id=reactItemId(card);}catch{}
+    if(id){if(card.getAttribute(REEL_CODE_ATTRIBUTE)!==id)card.setAttribute(REEL_CODE_ATTRIBUTE,id);}
+    else if(card.hasAttribute(REEL_CODE_ATTRIBUTE))card.removeAttribute(REEL_CODE_ATTRIBUTE);
+  }
+}
 // This observer has no extension privileges. Only normalized media URLs leave
 // the page world; response bodies, request headers and account data do not.
 export function observeMedia(window){
@@ -79,7 +98,7 @@ export function observeMedia(window){
     try{const target=new URL(url,window.location.href);if(watched(target))this.addEventListener('load',()=>{try{if(this.responseType==='json')ingest(this.response);else if((this.responseType===''||this.responseType==='text')&&this.responseText.length<4*1024*1024)ingest(JSON.parse(this.responseText));}catch{}},{once:true});}catch{}
     return Reflect.apply(xhrOpen,this,[method,url,...args]);
   };
-  function scripts(){scheduled=false;if(platform==='instagram')annotateReels(window.document);for(const script of window.document.querySelectorAll('script[type="application/json"],script[type="application/ld+json"],script#SIGI_STATE,script#__NEXT_DATA__,script#__UNIVERSAL_DATA_FOR_REHYDRATION__')){
+  function scripts(){scheduled=false;if(platform==='instagram')annotateReels(window.document);if(platform==='tiktok')annotateTikTok(window.document);for(const script of window.document.querySelectorAll('script[type="application/json"],script[type="application/ld+json"],script#SIGI_STATE,script#__NEXT_DATA__,script#__UNIVERSAL_DATA_FOR_REHYDRATION__')){
     if(seenScripts.has(script)||!script.textContent||script.textContent.length>4*1024*1024)continue;seenScripts.add(script);ingestText(script.textContent);
   }}
   const observer=new window.MutationObserver(()=>{if(!scheduled){scheduled=true;window.setTimeout(scripts,100);}});observer.observe(window.document,{childList:true,subtree:true});scripts();

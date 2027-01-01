@@ -13,7 +13,9 @@ export function tiktokPostId(root,location){
   if(root.matches('[role="dialog"]')){
     const current=pathId(location.pathname);return current?(players.includes(current)?current:null):players.length===1?players[0]:null;
   }
-  return players[0]||pathId(tiktokLink(root)?.pathname||'')||pathId(location.pathname);
+  // Feed cards tagged by the page world (see page.js) name their own post.
+  const tagged=root.matches('[data-e2e="recommend-list-item-container"]')?root.getAttribute('data-linklift-code'):null;
+  return players[0]||pathId(tiktokLink(root)?.pathname||'')||(/^\d{1,30}$/.test(tagged||'')?tagged:null)||pathId(location.pathname);
 }
 export function tiktokRoots(document){
   const dialogs=[...document.querySelectorAll('[role="dialog"]')].filter(root=>root.querySelector('[data-e2e="browse-video"]')&&!root.closest('[hidden],[aria-hidden="true"]'));

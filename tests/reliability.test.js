@@ -100,3 +100,53 @@ test('Reels: without React data the visible reel still gets the control and fall
   const dom=reelsDom('https://www.instagram.com/reels/URLREEL123/'),roots=instagramRoots(dom.window.document,dom.window.location);
   assert.equal(roots.length,1);assert.equal(roots[0].id,'item1');assert.equal(instagramPostId(roots[0],dom.window.location),'URLREEL123');
 });
+
+// TikTok 2027 web client: video URLs moved to *.us.tiktok.com, and For You feed
+// cards without a mounted player (photo posts, not-yet-played videos) carry
+// their post id only in React data.
+import {annotateTikTok} from '../src/download/page.js';
+import {safeMediaUrl} from '../src/download/model.js';
+import {installDownloads as installTikTok} from '../src/download/content.js';
+import {browserContext as tiktokContext} from './helpers/browser-context.js';
+import {success as ok} from '../src/shared/protocol.js';
+const TA='7703553254298258706',TB='7725061021810838797';
+
+test('TikTok: current .us video hosts are accepted, look-alikes are not',()=>{
+  for(const host of ['v16-webapp-prime.us.tiktok.com','v19-webapp-prime.us.tiktok.com'])assert.equal(safeMediaUrl('tiktok',`https://${host}/video/tos/a/?mime_type=video_mp4`),`https://${host}/video/tos/a/?mime_type=video_mp4`);
+  for(const host of ['evil.us.tiktok.com','x.v16-webapp-prime.us.tiktok.com','www.tiktok.com'])assert.throws(()=>safeMediaUrl('tiktok',`https://${host}/a.mp4`),/INVALID_MEDIA/);
+});
+
+test('TikTok: each rendition uses its first supported mirror',()=>{
+  const us='https://v16-webapp-prime.us.tiktok.com/video/tos/alisg/clip/?mime_type=video_mp4';
+  const [post]=extractMedia('tiktok',{itemStruct:{id:TB,video:{width:576,height:764,playAddr:us,bitrateInfo:[{Bitrate:1493989,PlayAddr:{Width:576,Height:764,UrlList:['https://www.tiktok.com/aweme/v1/play/?video_id=1',us]}}]}}});
+  assert.equal(post.postId,TB);assert.equal(post.items[0].kind,'video');assert.ok(post.items[0].variants.length>=1);
+  for(const v of post.items[0].variants)assert.equal(new URL(v.url).hostname,'v16-webapp-prime.us.tiktok.com');
+});
+
+test('TikTok: feed cards are tagged with their own id from React data, never a neighbour',()=>{
+  const dom=new JSDOM(`<article data-e2e="recommend-list-item-container"></article><article data-e2e="recommend-list-item-container"></article><article data-e2e="recommend-list-item-container"></article>`);
+  const [a,b,c]=dom.window.document.querySelectorAll('article');
+  a.__reactFiber$x={memoizedProps:{className:'card'},return:{memoizedProps:{},return:{memoizedProps:{id:TA,nextItemId:TB}}}};
+  b.__reactFiber$x={memoizedProps:{},return:{memoizedProps:{itemId:TB,prevItemId:TA}}};
+  c.__reactFiber$x={memoizedProps:{nextItemId:TB,item:[TA]}};
+  annotateTikTok(dom.window.document);
+  assert.equal(a.getAttribute('data-linklift-code'),TA);assert.equal(b.getAttribute('data-linklift-code'),TB);assert.equal(c.hasAttribute('data-linklift-code'),false);
+});
+
+test('TikTok: shared For You rail downloads the visible card even before its player mounts, and follows scrolling',async()=>{
+  const rail='<section id="rail" style="display:flex;flex-direction:column"><div role="button" data-e2e="like-icon">Like</div><div id="share"><div role="button" data-e2e="share-icon"><button>Share</button></div></div></section>';
+  const dom=new JSDOM(`<main id="main-content-homepage_hot"><div id="column-list-container"><article data-e2e="recommend-list-item-container" data-linklift-code="${TA}"><section data-e2e="feed-video"><img src="https://p16-common-sign.tiktokcdn-us.com/photo.jpg" width="600" height="800"></section></article><article data-e2e="recommend-list-item-container" data-linklift-code="${TB}"><section data-e2e="feed-video"></section></article></div><div data-e2e="anchoring-engagement-vertical">${rail}</div></main>`,{url:'https://www.tiktok.com/foryou'});
+  const ctx=tiktokContext(),calls=[];ctx.api.runtime.sendMessage=async m=>{calls.push(m);return ok(m,{started:true});};
+  const app=installTikTok({window:dom.window,api:ctx.api,isTrusted:()=>true});
+  app.receive([{platform:'tiktok',postId:TA,items:[{id:'0',kind:'image',variants:[{url:'https://p16-common-sign.tiktokcdn-us.com/photo.jpg',width:600,height:800}]}]},{platform:'tiktok',postId:TB,items:[{id:TB,kind:'video',variants:[{url:`https://v16-webapp-prime.us.tiktok.com/${TB}.mp4`,width:576,height:764}]}]}]);
+  try{
+    const cards=dom.window.document.querySelectorAll('article');let first=true;const box=top=>({top,left:0,width:400,height:700,right:400,bottom:top+700});
+    cards[0].getBoundingClientRect=()=>box(first?0:-900);cards[1].getBoundingClientRect=()=>box(first?700:0);
+    await app.ready;
+    const click=async()=>{const host=dom.window.document.querySelector('#share').nextElementSibling;assert.ok(host?.hasAttribute('data-linklift-download'),'control sits beside the shared Share button');host.shadowRoot.querySelector('[data-action=download]').click();await new Promise(r=>setTimeout(r,0));return calls.at(-1)?.payload.spec;};
+    let spec=await click();assert.equal(spec?.postId,TA);assert.equal(spec.item.kind,'image');
+    first=false;dom.window.dispatchEvent(new dom.window.Event('scroll'));await new Promise(r=>setTimeout(r,250));
+    assert.equal(dom.window.document.querySelector('#rail').querySelectorAll('[data-linklift-download]').length,1);
+    spec=await click();assert.equal(spec?.postId,TB);assert.equal(spec.item.kind,'video');
+  }finally{app.dispose();dom.window.close();}
+});

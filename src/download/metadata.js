@@ -1,6 +1,9 @@
-import {normalizeItem} from './model.js';
+import {normalizeItem,safeMediaUrl} from './model.js';
 const imageVariants=candidates=>(candidates||[]).map(c=>({url:c.url,width:c.width,height:c.height}));
 const stringUrl=value=>typeof value==='string'?value:value?.UrlList?.[0]||value?.urlList?.[0];
+// TikTok lists mirrors for each rendition; use the first one Linklift accepts so
+// a new or unsupported first mirror doesn't hide the others.
+const mirrorUrl=(platform,value)=>{const list=typeof value==='string'?[value]:value?.UrlList||value?.urlList||[];for(const url of list.slice(0,8)){try{return safeMediaUrl(platform,url);}catch{}}return stringUrl(value);};
 export function extractMedia(platform,data){
   const posts=new Map(),seen=new WeakSet();let visited=0;
   function add(postId,items){
@@ -21,8 +24,8 @@ export function extractMedia(platform,data){
     }else if(platform==='tiktok'&&node.id&&(node.video||node.imagePost)){
       if(node.imagePost?.images)add(node.id,node.imagePost.images.map((m,i)=>({id:String(i),kind:'image',variants:[{url:stringUrl(m.imageURL||m.displayImage),width:m.imageWidth,height:m.imageHeight}]})));
       else{
-        const v=node.video,variants=(v.bitrateInfo||[]).map(b=>({url:stringUrl(b.PlayAddr),bitrate:b.Bitrate,width:b.PlayAddr?.Width,height:b.PlayAddr?.Height,type:'video/mp4'}));
-        const direct=stringUrl(v.playAddr)||stringUrl(v.downloadAddr);if(direct)variants.push({url:direct,width:v.width,height:v.height,type:'video/mp4'});
+        const v=node.video,variants=(v.bitrateInfo||[]).map(b=>({url:mirrorUrl('tiktok',b.PlayAddr),bitrate:b.Bitrate,width:b.PlayAddr?.Width,height:b.PlayAddr?.Height,type:'video/mp4'}));
+        const direct=mirrorUrl('tiktok',v.playAddr)||mirrorUrl('tiktok',v.downloadAddr)||mirrorUrl('tiktok',v.PlayAddrStruct);if(direct)variants.push({url:direct,width:v.width,height:v.height,type:'video/mp4'});
         add(node.id,[{id:String(node.id),kind:'video',variants}]);
       }
     }else if(platform==='reddit'&&node.id){
