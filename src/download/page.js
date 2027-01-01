@@ -43,7 +43,9 @@ export function observeMedia(window){
   }
   const nativeFetch=window.fetch;
   const transfer=platform==='tiktok'&&nativeFetch?installPageTransfer(window,{fetch:nativeFetch.bind(window),findPost:id=>cache.get(id)}):null;
-  const watched=url=>(url.origin===window.location.origin||platform==='instagram'&&url.origin==='https://i.instagram.com')&&/api|graphql|\.json|aweme/.test(url.pathname);
+  // X's 2026 web client requests GraphQL from api.x.com rather than the page origin.
+  const API_ORIGINS={instagram:['https://i.instagram.com'],x:['https://api.x.com','https://api.twitter.com']}[platform]||[];
+  const watched=url=>(url.origin===window.location.origin||API_ORIGINS.includes(url.origin))&&/api|graphql|\.json|aweme/.test(url.pathname);
   if(nativeFetch&&platform!=='reddit')window.fetch=function(...args){const result=Reflect.apply(nativeFetch,this,args);result.then(response=>{try{if(watched(new URL(response.url)))void inspect(response);}catch{}}).catch(()=>{});return result;};
   const xhrOpen=window.XMLHttpRequest.prototype.open;
   if(platform!=='reddit')window.XMLHttpRequest.prototype.open=function(method,url,...args){

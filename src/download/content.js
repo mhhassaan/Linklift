@@ -1,12 +1,13 @@
-import {instagramRoots,instagramCode,instagramPostId,instagramSlideIndex,redditMedia,isVideoNode,actionMount,redditEmbeddedItem,isCommentMedia,currentGalleryIndex} from './dom.js';
+import {instagramRoots,instagramCode,instagramPostId,instagramSlideIndex,redditMedia,isVideoNode,actionMount,redditEmbeddedItem,isCommentMedia,currentGalleryIndex,composedParent} from './dom.js';
 import {CONTROL_STYLE} from './control-style.js';
 import {tiktokRoots,tiktokPostId,tiktokMediaScope,tiktokShare,tiktokLink} from './tiktok-dom.js';
 import {getApi} from '../shared/api.js';
 import {request,validEnvelope,success,failure,uuid} from '../shared/protocol.js';
 import {platformFor,normalizeItem,safeMediaUrl,safePageVideoUrl,MAX_MEDIA_BYTES,DOWNLOAD_KEY,downloadEnabled,variantLabel,MEDIA_CHANNEL} from './model.js';
 
-const ROOTS={x:'article[data-testid="tweet"],[role="dialog"]',instagram:'article',reddit:'shreddit-post,.thing[data-fullname]',tiktok:'[data-e2e="recommend-list-item-container"],[data-e2e="browse-video"],article'};
-const ERRORS={NETWORK_ERROR:'The browser could not read this media source. Reload the post or try another quality.',FETCH_TIMEOUT:'The media request timed out. Please retry.',DOWNLOAD_FAILED:'The browser could not save the file. Check its Downloads panel for details.',SERVER_FORBIDDEN:'The media link expired or the server denied access. Reload the post and retry.',SERVER_UNAUTHORIZED:'This media requires access that is not currently available.',GIF_LIMIT:'This GIF is too large to convert at this quality. Try a smaller GIF preset.',GIF_DECODE_FAILED:'This animation could not be decoded in your browser.',AUDIO_UNAVAILABLE:'The audio track could not be joined. Please retry.',UNSUPPORTED_STREAM:'This stream format is not supported yet.',UNSUPPORTED_MEDIA:'No supported media file was found.',MEDIA_UNAVAILABLE:'Media is not available yet. Play the video or reopen this post, then retry.',FETCH_FAILED:'The media could not be fetched. Reload the post and retry.',MEDIA_TOO_LARGE:'This file exceeds the 256 MiB download limit.',BUSY:'Another media file is processing. Wait or cancel it first.',CANCELLED:'Download cancelled.',OWNER_GONE:'Download cancelled because the post was closed.',DOWNLOADS_DISABLED:'Downloads are turned off for this website.'};
+// X's 2026 client drops data-testid; its posts are articles with data-engagement-action rows.
+const ROOTS={x:'article[data-testid="tweet"],article:has([data-engagement-action]),[role="dialog"]',instagram:'article',reddit:'shreddit-post,.thing[data-fullname]',tiktok:'[data-e2e="recommend-list-item-container"],[data-e2e="browse-video"],article'};
+const ERRORS={NETWORK_ERROR:'The browser could not read this media source. Reload the post or try another quality.',FETCH_TIMEOUT:'The media request timed out. Please retry.',DOWNLOAD_FAILED:'The browser could not save the file. Check its Downloads panel for details.',SERVER_FORBIDDEN:'The media link expired or the server denied access. Reload the post and retry.',SERVER_UNAUTHORIZED:'This media requires access that is not currently available.',GIF_LIMIT:'This GIF is too large to convert at this quality. Try a smaller GIF preset.',GIF_DECODE_FAILED:'This animation could not be decoded in your browser.',AUDIO_UNAVAILABLE:'The audio track could not be joined. Please retry.',UNSUPPORTED_STREAM:'This stream format is not supported yet.',UNSUPPORTED_MEDIA:'No supported media file was found.',MEDIA_UNAVAILABLE:'Media is not available yet. Play the video or reopen this post, then retry.',FETCH_FAILED:'The media could not be fetched. Reload the post and retry.',MEDIA_TOO_LARGE:'This file exceeds the 256 MiB download limit.',BUSY:'Another media file is processing. Wait or cancel it first.',CANCELLED:'Download cancelled.',OWNER_GONE:'Download cancelled because the post was closed.',DOWNLOADS_DISABLED:'Downloads are turned off for this website.',EXTENSION_RELOADED:'Linklift was updated or reloaded. Reload this page to keep downloading.'};
 const STYLE=CONTROL_STYLE;
 function pathKey(url){try{return new URL(url).pathname;}catch{return '';}}
 function entriesChanged(before,after){return before.length!==after.length||after.some((entry,index)=>entry.node!==before[index]?.node)||JSON.stringify(before.map(e=>e.item))!==JSON.stringify(after.map(e=>e.item));}
@@ -14,6 +15,12 @@ function pageMode(window,root){
   for(let node=root;node;node=node.parentElement){const parts=window.getComputedStyle(node).backgroundColor.match(/[\d.]+/g);if(parts&&parts.length>=3&&(parts.length<4||Number(parts[3])>0))return .2126*Number(parts[0])+.7152*Number(parts[1])+.0722*Number(parts[2])<128?'dark':'light';}
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light';
 }
+// A host inserted beside a slotted native control must join the same named
+// slot; otherwise it is projected into the default slot, away from the actions.
+function syncSlot(host,after){const slot=after?.getAttribute?.('slot');if(slot)host.setAttribute('slot',slot);else host.removeAttribute('slot');}
+// After an extension update or reload, this content script is orphaned and every
+// extension API call throws "Extension context invalidated".
+function errorCode(api,error){return !api.runtime?.id||/context invalidated/i.test(error?.message||'')?'EXTENSION_RELOADED':error?.message;}
 export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
   const document=window.document,platform=platformFor(window.location.href),token=uuid(),cache=new Map(),controls=new Map(),observed=new WeakSet(),resolvers=new Map(),jobs=new Map(),pageRequests=new Map();let settings={},disposed=false,timer,port,active=null,revision=0,batch=null;
   if(!platform)return {ready:Promise.resolve(),scan(){},receive(){},dispose(){}};
@@ -23,7 +30,7 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
     if(platform==='instagram')return instagramPostId(root,window.location);
     const selector=platform==='x'?'a[href*="/status/"]':platform==='instagram'?'a[href*="/p/"],a[href*="/reel/"]':'a[href*="/video/"],a[href*="/photo/"]';
     const links=[...root.querySelectorAll(selector)].filter(link=>!link.closest('[data-testid="quoteTweet"]'));
-    const link=platform==='x'?links.find(link=>link.querySelector('time'))||links[0]:links[0],url=link?.href||window.location.href;
+    const link=platform==='x'?links.find(link=>link.querySelector('time')||/-time$/.test(link.id))||links[0]:links[0],url=link?.href||window.location.href;
     return url.match(platform==='x'?/\/status\/(\d+)/:platform==='instagram'?/\/(?:p|reel|reels|tv)\/([-\w]+)/:/\/(?:video|photo)\/(\d+)/)?.[1];
   }
   function receive(posts){
@@ -40,8 +47,8 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
   }
   function mediaFor(root){
     if(platform==='tiktok')root=tiktokMediaScope(root,window.location);
-    const nodes=platform==='reddit'?redditMedia(root,shadow=>{if(!observed.has(shadow)){observed.add(shadow);observer.observe(shadow,{subtree:true,childList:true,attributes:true,attributeFilter:['src','poster','packaged-media-json']});}}):[...root.querySelectorAll(platform==='x'?'[data-testid="tweetPhoto"] img,[data-testid="videoPlayer"] video,video': 'img,video')];
-    let clean=nodes.filter(node=>!(platform==='instagram'&&isCommentMedia(node,root))&&!node.closest('header,[data-testid="UserAvatar-Container"],.author,[data-testid="quoteTweet"],[hidden],[aria-hidden="true"]')&&!/profile picture/i.test(node.alt||'')&&!(node.tagName==='IMG'&&(node.width>0&&node.width<100||node.height>0&&node.height<70)));
+    const nodes=platform==='reddit'?redditMedia(root,shadow=>{if(!observed.has(shadow)){observed.add(shadow);observer.observe(shadow,{subtree:true,childList:true,attributes:true,attributeFilter:['src','poster','packaged-media-json']});}}):[...root.querySelectorAll(platform==='x'?'[data-testid="tweetPhoto"] img,[data-testid="videoPlayer"] video,[id$="-attachments"] img,video': 'img,video')];
+    let clean=nodes.filter(node=>!(platform==='instagram'&&isCommentMedia(node,root))&&!node.closest('header,[data-testid="UserAvatar-Container"],[data-post-avatar],.author,[data-testid="quoteTweet"],[hidden],[aria-hidden="true"]')&&!/profile picture/i.test(node.alt||'')&&!(node.tagName==='IMG'&&(node.width>0&&node.width<100||node.height>0&&node.height<70)));
     if(platform==='instagram'&&clean.length&&root.querySelector('[aria-label="Save"]')){
       let branch=clean[0];while(branch.parentElement&&branch.parentElement!==root&&!branch.parentElement.querySelector('[aria-label="Save"]'))branch=branch.parentElement;
       if(branch!==clean[0])clean=clean.filter(node=>branch.contains(node));
@@ -126,8 +133,8 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
     const gifLabel=el('label','GIF size'),preset=el('select');preset.setAttribute('aria-label','GIF size');for(const [value,text] of [['best','Full size · up to 15 fps'],['small','Up to 720px · 10 fps'],['compact','Up to 480px · 8 fps']]){const option=el('option',text);option.value=value;preset.append(option);}gifLabel.append(preset);
     const checkLabel=el('label','Choose save location'),check=el('input');checkLabel.className='check';check.type='checkbox';checkLabel.prepend(check);const save=el('button','Download selected');save.type='submit';
     const advanced=el('div'),galleryPrompt=el('div'),current=el('button','Download this image'),all=el('button','Download all images');galleryPrompt.className='gallery-prompt';galleryPrompt.hidden=true;current.type=all.type='button';current.dataset.action='download-current';all.dataset.action='download-all';galleryPrompt.append(el('p','Choose what to download'),current,all);advanced.append(mediaLabel,qualityLabel,formatLabel,gifLabel,checkLabel,save);form.append(galleryPrompt,advanced);const feedback=el('div');feedback.className='feedback';feedback.append(status,cancel);shadow.append(split,form,feedback);
-    if(after)after.after(host);else parent.append(host);
-    const control={host,parent,root,id,item,node,status,download,options,cancel,quality,format,preset,gifLabel,form,save,update,setEntries,entries:[],selectedId:item.id,cancelled:false,state:'idle',operationId:null,statusTimer:null,onTerminal:null};controls.set(root,control);positionControl(control);
+    syncSlot(host,after);if(after)after.after(host);else parent.append(host);
+    const control={host,parent,root,id,item,node,status,download,options,cancel,quality,format,preset,gifLabel,form,save,update,setEntries,entries:[],selectedId:item.id,cancelled:false,state:'idle',operationId:null,statusTimer:null,onTerminal:null};controls.set(root,control);positionControl(control);fit(control);
     if(platform==='instagram'||platform==='tiktok'){
       feedback.setAttribute('popover','manual');
       control.feedbackObserver=new window.MutationObserver(()=>{try{if(status.textContent&&!disposed&&host.isConnected)feedback.showPopover?.();else feedback.hidePopover?.();}catch{}});
@@ -173,7 +180,7 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
       if(!isTrusted(event))return;
       closeMenus(host);
       event.preventDefault();if(!form.hidden){closeControl(control);return;}galleryPrompt.hidden=true;advanced.hidden=false;form.hidden=false;options.setAttribute('aria-expanded','true');try{form.showPopover?.();}catch{}positionMenu(control);
-      control.cancelled=false;save.disabled=true;status.textContent='Finding available qualities…';void resolveItem(true).then(()=>{if(!active)status.textContent='';positionMenu(control);},error=>{status.dataset.error='true';status.textContent=ERRORS[error.message]||'Could not load quality choices. Please retry.';}).finally(()=>{save.disabled=false;});
+      control.cancelled=false;save.disabled=true;status.textContent='Finding available qualities…';void resolveItem(true).then(()=>{if(!active)status.textContent='';positionMenu(control);},error=>{status.dataset.error='true';status.textContent=ERRORS[errorCode(api,error)]||'Could not load quality choices. Please retry.';}).finally(()=>{save.disabled=false;});
     });
     async function start(event,choose,waitForCompletion=false){
       event.preventDefault();if(!isTrusted(event)||active||batch&&batch.control!==control)return {ok:false,code:'BUSY'};
@@ -193,7 +200,7 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
         const latest=control.item,index=choose?Number(quality.value):0,v=latest.variants[index];if(!v)throw new Error('MEDIA_UNAVAILABLE');
         await request(api,'download.start','background',{documentToken:token,operationId:control.operationId,spec:{platform,postId:id,item:{...latest,variants:[v]},quality:0,format:choose?format.value:'original',gifPreset:choose?preset.value:'best',saveAs:choose&&check.checked}},600000);
         if(control.state==='preparing'){control.state='downloading';status.textContent=stageText(control,'Downloading…');}
-      }catch(error){finish(control,false,error.message);}
+      }catch(error){finish(control,false,errorCode(api,error));}
       finally{if(active===control)active=null;if(control.state!=='downloading'){download.disabled=options.disabled=save.disabled=false;cancel.hidden=true;}}
       return completion?await completion:{ok:control.state!=='failed'};
     }
@@ -224,9 +231,9 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
     form.addEventListener('submit',event=>void start(event,true));cancel.addEventListener('click',event=>{event.preventDefault();if(isTrusted(event)){control.cancelled=true;if(batch?.control===control)batch.cancelled=true;resolvers.get(id)?.();void request(api,'download.cancel','background',{documentToken:token,operationId:control.operationId}).catch(()=>{});}});
   }
   function scan(){
-    if(disposed)return;const live=new Set(),candidates=new Map();
+    if(disposed)return;if(!api.runtime?.id){observer.disconnect();return;}const live=new Set(),candidates=new Map();
     if(downloadEnabled(settings,platform))for(const root of rootsIn(document)){
-      if(platform==='x'&&root.matches('[role="dialog"]')&&root.querySelector('article[data-testid="tweet"]'))continue;
+      if(platform==='x'&&root.matches('[role="dialog"]')&&root.querySelector('article'))continue;
       const id=postId(root);if(!id)continue;const entries=entriesFor(root,id);if(!entries.length)continue;
       const key=platform==='instagram'?id:root,score=(root.closest('[role="dialog"]')?1000:0)+(root.querySelector('[aria-label="Save"]')?100:0)+(root.querySelector('[aria-label="Share"]')?20:0)+(entries.some(e=>e.item.kind==='video'||isVideoNode(e.node))?10:0);
       if(!candidates.has(key)||candidates.get(key).score<score)candidates.set(key,{root,id,entries,score});
@@ -240,7 +247,7 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
     for(const root of [...controls.keys()])if(!root.isConnected||!live.has(root))remove(root);
   }
   function mountControl(c){
-    const mount=actionMount(c.root,platform);if(c.host.parentNode!==mount.parent||c.host.dataset.layout!==mount.layout||mount.after&&mount.after.nextElementSibling!==c.host){c.host.dataset.layout=mount.layout;c.parent=mount.parent;if(mount.after)mount.after.after(c.host);else mount.parent.append(c.host);}
+    const mount=actionMount(c.root,platform);if(c.host.parentNode!==mount.parent||c.host.dataset.layout!==mount.layout||mount.after&&mount.after.nextElementSibling!==c.host){c.host.dataset.layout=mount.layout;c.parent=mount.parent;syncSlot(c.host,mount.after);if(mount.after)mount.after.after(c.host);else mount.parent.append(c.host);fit(c);}
     if(mount.layout==='preview'&&!c.previewPosition&&['','static'].includes(window.getComputedStyle(c.root).position)){
       c.previewPosition={value:c.root.style.getPropertyValue('position'),priority:c.root.style.getPropertyPriority('position')};c.root.style.setProperty('position','relative');
     }
@@ -267,7 +274,27 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
     const terminal=c.onTerminal;c.onTerminal=null;terminal?.({ok,code});
   }
   function stageText(c,text){return batch?.control===c?`Image ${batch.index} of ${batch.total} · ${text}`:text;}
-  function moved(event){if(![...controls.values()].some(c=>event.composedPath?.().includes(c.host)))closeMenus();for(const c of controls.values())positionControl(c);if(platform==='tiktok')schedule();}
+  // Inline action rows are often nowrap and overflow:hidden on phones. Drop the
+  // text label when the control would push native actions out of view.
+  function fit(c){
+    if(!['action','native-row'].includes(c.host.dataset.layout)){delete c.host.dataset.compact;return;}
+    let box=composedParent(c.host);if(box?.tagName==='SLOT')box=composedParent(box);if(!box)return;
+    delete c.host.dataset.compact;if(box.scrollWidth>box.clientWidth+1)c.host.dataset.compact='';
+  }
+  function anchored(c){const r=c.options.getBoundingClientRect();return !c.host.hidden&&r.width>0&&r.bottom>0&&r.top<window.innerHeight&&r.right>0&&r.left<window.innerWidth;}
+  // Coalesce scroll/resize work into one frame so page scrolling never pays for
+  // repeated forced layouts. Open menus follow their button instead of closing,
+  // so mobile toolbar resizes and small scrolls do not dismiss them.
+  const frame=window.requestAnimationFrame?.bind(window)||(fn=>window.setTimeout(fn,16)),cancelFrame=window.cancelAnimationFrame?.bind(window)||(id=>window.clearTimeout(id));
+  let pendingFrame=0,resized=false;
+  function moved(event){
+    if(event?.type==='resize')resized=true;if(pendingFrame)return;
+    pendingFrame=frame(()=>{
+      pendingFrame=0;if(disposed)return;const refit=resized;resized=false;
+      for(const c of controls.values()){positionControl(c);if(refit)fit(c);if(!c.form.hidden){if(anchored(c))positionMenu(c);else closeControl(c);}}
+      if(platform==='tiktok')schedule();
+    });
+  }
   function releasePage(operationId){window.postMessage({channel:MEDIA_CHANNEL,type:'tiktok-download-release',operationId},window.location.origin);const pending=pageRequests.get(operationId);if(pending){pageRequests.delete(operationId);window.clearTimeout(pending.timer);pending.reject(new Error('CANCELLED'));}}
   function preparePage(payload){
     if(platform!=='tiktok'||!jobs.has(payload.operationId))return Promise.reject(new Error('INVALID_MESSAGE'));
@@ -301,9 +328,9 @@ export function installDownloads({window,api,isTrusted=event=>event.isTrusted}){
   function changed(changes,area){if(area==='local'&&changes[DOWNLOAD_KEY]){revision++;settings=changes[DOWNLOAD_KEY].newValue||{};schedule();}}
   const initial=revision;const ready=api.storage.local.get(DOWNLOAD_KEY).then(value=>{if(revision===initial)settings=value[DOWNLOAD_KEY]||{};scan();});
   window.addEventListener('message',onMessage);api.runtime.onMessage.addListener(runtime);api.storage.onChanged.addListener(changed);observer.observe(document,{childList:true,subtree:true});window.postMessage({channel:MEDIA_CHANNEL,type:'ready'},window.location.origin);
-  document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',escape);window.addEventListener('scroll',moved,true);window.addEventListener('resize',moved);
+  document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',escape);window.addEventListener('scroll',moved,{capture:true,passive:true});window.addEventListener('resize',moved,{passive:true});
   function pagehide(event){if(batch)batch.cancelled=true;if(!event.persisted)dispose();else if(active||batch)void request(api,'download.cancel','background',{documentToken:token}).catch(()=>{});}
-  function dispose(){disposed=true;if(active)active.cancelled=true;for(const id of [...pageRequests.keys()])releasePage(id);for(const resolve of [...resolvers.values()])resolve();window.clearTimeout(timer);observer.disconnect();window.removeEventListener('message',onMessage);window.removeEventListener('pagehide',pagehide);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape);window.removeEventListener('scroll',moved,true);window.removeEventListener('resize',moved);api.runtime.onMessage.removeListener(runtime);api.storage.onChanged.removeListener(changed);port?.disconnect();for(const node of [...controls.keys()])remove(node);jobs.clear();}
+  function dispose(){disposed=true;if(active)active.cancelled=true;for(const id of [...pageRequests.keys()])releasePage(id);for(const resolve of [...resolvers.values()])resolve();window.clearTimeout(timer);cancelFrame(pendingFrame);observer.disconnect();window.removeEventListener('message',onMessage);window.removeEventListener('pagehide',pagehide);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape);window.removeEventListener('scroll',moved,true);window.removeEventListener('resize',moved);api.runtime.onMessage.removeListener(runtime);api.storage.onChanged.removeListener(changed);port?.disconnect();for(const node of [...controls.keys()])remove(node);jobs.clear();}
   window.addEventListener('pagehide',pagehide);return {ready,scan,receive,dispose};
 }
 if(typeof window!=='undefined'&&getApi()?.runtime?.id)installDownloads({window,api:getApi()});

@@ -11,8 +11,10 @@ export function extractMedia(platform,data){
   function walk(node,depth=0){
     if(!node||typeof node!=='object'||depth>45||++visited>25000||seen.has(node))return;seen.add(node);
     if(platform==='x'){
-      const x=node.legacy||node,postId=x.id_str||(node.legacy&&node.rest_id);
-      if(postId&&x.extended_entities?.media)add(postId,x.extended_entities.media.map(m=>({id:String(m.id_str||m.media_key||'image').replaceAll(':','_'),kind:m.type==='animated_gif'?'gif':m.type==='video'?'video':'image',variants:m.type==='photo'?['orig','large'].map(name=>({url:`${m.media_url_https}?name=${name}`,width:m.original_info?.width,height:m.original_info?.height})):m.video_info?.variants?.filter(v=>v.content_type==='video/mp4').map(v=>({...v,type:v.content_type}))||[]})));
+      // Classic GraphQL nests media in legacy.extended_entities; the 2026 client
+      // returns the same media objects as media_entities2 beside rest_id.
+      const x=node.legacy||node,media=x.extended_entities?.media||(Array.isArray(node.media_entities2)?node.media_entities2:null),postId=x.id_str||((node.legacy||node.media_entities2)&&node.rest_id);
+      if(postId&&media)add(postId,media.map(m=>({id:String(m.id_str||m.media_key||'image').replaceAll(':','_'),kind:m.type==='animated_gif'?'gif':m.type==='video'?'video':'image',variants:m.type==='photo'?['orig','large'].map(name=>({url:`${m.media_url_https}?name=${name}`,width:m.original_info?.width,height:m.original_info?.height})):m.video_info?.variants?.filter(v=>v.content_type==='video/mp4').map(v=>({...v,type:v.content_type}))||[]})));
     }else if(platform==='instagram'&&(node.code||node.shortcode)){
       const items=node.carousel_media||node.edge_sidecar_to_children?.edges?.map(e=>e.node)||[node];
       add(node.code||node.shortcode,items.map((m,i)=>({id:String(m.pk||m.id||i),kind:m.is_video||m.video_versions||m.video_url?'video':'image',variants:m.video_versions?m.video_versions.map(v=>({...v,type:'video/mp4'})):m.video_url?[{url:m.video_url,width:m.dimensions?.width,height:m.dimensions?.height,type:'video/mp4'}]:m.image_versions2?imageVariants(m.image_versions2.candidates):m.display_resources?m.display_resources.map(v=>({url:v.src,width:v.config_width,height:v.config_height})):[{url:m.display_url}]})));

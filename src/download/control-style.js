@@ -38,5 +38,8 @@ form label{display:block;margin:0 0 12px}select{display:block;width:100%;border:
 :host([data-platform=instagram]) .feedback .status[data-error=true],:host([data-platform=tiktok]) .feedback .status[data-error=true]{color:#ffafb8}
 .feedback .cancel{flex-shrink:0}
 :host([data-platform=instagram]) .feedback .cancel,:host([data-platform=tiktok]) .feedback .cancel{color:#fff;background:#ffffff20;padding:0 12px}
+:host([data-compact]) .download-label{display:none!important}
+:host([data-compact]) .split{padding:0 2px}
+:host([data-compact]) [data-action=download]{min-width:28px;padding:0 4px}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 `;

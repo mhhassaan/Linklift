@@ -87,7 +87,7 @@ export function redditMedia(root,onShadow){
 import {tiktokShare,tiktokSharedRail} from './tiktok-dom.js';
 export function actionMount(root,platform){
   if(platform==='x'){
-    const group=[...root.querySelectorAll('[role="group"]')].find(g=>g.querySelector('[data-testid="reply"],[data-testid="retweet"],[data-testid="like"]')&&!g.closest('[data-testid="quoteTweet"]'));
+    const group=[...root.querySelectorAll('[role="group"]')].find(g=>g.querySelector('[data-testid="reply"],[data-testid="retweet"],[data-testid="like"],[data-engagement-action="reply"],[data-engagement-action="like"]')&&!g.closest('[data-testid="quoteTweet"]'));
     if(group)return {parent:group,layout:'action'};
   }
   if(platform==='reddit'){

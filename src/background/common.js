@@ -75,7 +75,9 @@ export function createBackground({api,media,browserKind,clock=nativeClock}) {
   }
   const ready=(async()=>{
     try{const stored=(await api.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY];const fixed=repairSettings(stored);settings=fixed.settings;if(stored===undefined||fixed.repaired)await api.storage.local.set({[SETTINGS_KEY]:settings});}catch(error){settingsError=error;}
-    await reconcile();
+    // Recovering stale downloads must never block settings, downloads or menus:
+    // a rejected ready promise would fail every later message until restart.
+    try{await reconcile();}catch(error){console.warn('Linklift download recovery:',error?.message);}
     await api.contextMenus.removeAll();
     const patterns=['https://x.com/*','https://www.x.com/*','https://twitter.com/*','https://www.twitter.com/*'];
     api.contextMenus.create({id:'tweetx',title:'Linklift',contexts:['page','image','link'],documentUrlPatterns:patterns});
