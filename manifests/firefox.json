@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Linklift",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Clean embed links and local media downloads for X, Instagram, Reddit and TikTok, with per-site settings.",
   "permissions": [
     "storage",
@@ -41,6 +41,8 @@
     "https://*.ibytedtos.com/*",
     "https://v16-webapp-prime.tiktok.com/*",
     "https://v19-webapp-prime.tiktok.com/*",
+    "https://v16-webapp-prime.us.tiktok.com/*",
+    "https://v19-webapp-prime.us.tiktok.com/*",
     "https://packaged-media.redd.it/*"
   ],
   "background": {

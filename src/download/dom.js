@@ -6,7 +6,10 @@ const ACTIONS='[aria-label="Share"],[aria-label="Send"],[aria-label="Save"]';
 export function instagramPostId(root,location){
   if(root.matches(POST_LINK))return instagramCode(root.href);
   const links=[...root.querySelectorAll(POST_LINK)].filter(link=>instagramCode(link.href));
-  return instagramCode((links.find(link=>link.querySelector('time'))||links[0])?.href)||instagramCode(location.href);
+  const linked=instagramCode((links.find(link=>link.querySelector('time'))||links[0])?.href);if(linked)return linked;
+  // Reel videos tagged by the page world carry their own code (see page.js).
+  const tagged=new Set([...root.querySelectorAll('video[data-linklift-code]')].map(video=>video.getAttribute('data-linklift-code')).filter(code=>/^[-\w]{1,128}$/.test(code)));
+  return tagged.size===1?[...tagged][0]:instagramCode(location.href);
 }
 export function isCommentMedia(node,root){
   for(let parent=node.parentElement;parent&&parent!==root;parent=parent.parentElement){
@@ -30,6 +33,7 @@ export function deepElements(root,selector,onShadow=()=>{}){
   }
   walk(root,0);return found;
 }
+function visibleArea(node){const rect=node.getBoundingClientRect(),window=node.ownerDocument.defaultView;return Math.max(0,Math.min(window.innerWidth,rect.right)-Math.max(0,rect.left))*Math.max(0,Math.min(window.innerHeight,rect.bottom)-Math.max(0,rect.top));}
 export function instagramRoots(document,location){
   const roots=new Set([...document.querySelectorAll('article,[role="article"]')].filter(root=>postMedia(root).length&&!(root.querySelector('a[href*="/c/"]')&&!root.querySelector(ACTIONS)))),current=instagramCode(location.href);
   const fallbacks=new Set();
@@ -47,10 +51,15 @@ export function instagramRoots(document,location){
     }
     if(fallback)fallbacks.add(fallback);
   }
-  if(current&&fallbacks.size===1&&![...roots].some(root=>instagramPostId(root,location)===current)){
-    const fallback=[...fallbacks][0];if(![...roots].some(root=>root.contains(fallback)||fallback.contains(root)))roots.add(fallback);
+  // The Reels viewer keeps several reels mounted without post links; only the
+  // URL names the reel on screen. Attach to the most visible one so the control
+  // sits in that reel's rail and its id always matches the displayed reel.
+  const reelsViewer=/^\/reels?\//.test(location.pathname);let reelRoot=null;
+  if(current&&(fallbacks.size===1||reelsViewer&&fallbacks.size>1)&&![...roots].some(root=>instagramPostId(root,location)===current)){
+    const fallback=fallbacks.size===1?[...fallbacks][0]:[...fallbacks].reduce((best,node)=>visibleArea(node)>visibleArea(best)?node:best);
+    if((fallbacks.size===1||visibleArea(fallback)>0)&&![...roots].some(root=>root.contains(fallback)||fallback.contains(root))){roots.add(fallback);if(reelsViewer)reelRoot=fallback;}
   }
-  if(current&&![...roots].some(root=>instagramPostId(root,location)===current)){
+  if(current&&!reelRoot&&![...roots].some(root=>instagramPostId(root,location)===current)){
     const main=document.querySelector('main,[role="main"]')||document.querySelector('[role="dialog"]');
     if(main){
       const candidates=postMedia(main).filter(node=>![...roots].some(root=>root.contains(node))&&!node.closest(POST_LINK));
@@ -87,7 +96,7 @@ export function redditMedia(root,onShadow){
 import {tiktokShare,tiktokSharedRail} from './tiktok-dom.js';
 export function actionMount(root,platform){
   if(platform==='x'){
-    const group=[...root.querySelectorAll('[role="group"]')].find(g=>g.querySelector('[data-testid="reply"],[data-testid="retweet"],[data-testid="like"]')&&!g.closest('[data-testid="quoteTweet"]'));
+    const group=[...root.querySelectorAll('[role="group"]')].find(g=>g.querySelector('[data-testid="reply"],[data-testid="retweet"],[data-testid="like"],[data-engagement-action="reply"],[data-engagement-action="like"]')&&!g.closest('[data-testid="quoteTweet"]'));
     if(group)return {parent:group,layout:'action'};
   }
   if(platform==='reddit'){

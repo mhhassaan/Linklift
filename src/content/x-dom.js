@@ -27,9 +27,13 @@ export function copyLinkMenu(item){return item?.closest?.('[role="menu"],[data-t
 export function resolvePost(control) {
   const root=control?.closest?.('[data-testid="tweet"],article');
   if(root) {
-    const links=[...root.querySelectorAll('a[href]')].filter(link=>link.querySelector('time') && link.closest('[data-testid="tweet"],article')===root && !link.closest('[data-testid="quoteTweet"]'));
-    const urls=new Set();
-    for(const link of links) {try {urls.add(canonicalPostUrl(new URL(link.getAttribute('href'),control.ownerDocument.location.href).href));} catch { /* unrelated link */ }}
+    const own=[...root.querySelectorAll('a[href]')].filter(link=>link.closest('[data-testid="tweet"],article')===root && !link.closest('[data-testid="quoteTweet"]'));
+    const canonical=links=>{const urls=new Set();for(const link of links) {try {urls.add(canonicalPostUrl(new URL(link.getAttribute('href'),control.ownerDocument.location.href).href));} catch { /* unrelated link */ }}return urls;};
+    // Classic X wraps the permalink around <time>; the 2026 client marks timeline
+    // permalinks with an id ending in -time and has no marker on post pages.
+    let urls=canonical(own.filter(link=>link.querySelector('time')||/-time$/.test(link.id)));
+    // Without a marked permalink, accept the post only when every status link in it agrees.
+    if(!urls.size)urls=canonical(own);
     if(urls.size===1)return [...urls][0];
   }
   // A viewer route alone does not prove which post owns this control.

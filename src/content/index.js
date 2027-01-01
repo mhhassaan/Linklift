@@ -1,7 +1,7 @@
 import {getApi} from '../shared/api.js';
 import {request,success,failure,validEnvelope,uuid} from '../shared/protocol.js';
 import {transformPostUrl} from '../shared/url.js';
-import {validateSettings,SETTINGS_KEY} from '../shared/settings.js';
+import {validateSettings,repairSettings,SETTINGS_KEY} from '../shared/settings.js';
 import {shareControl,copyLinkControl,copyLinkMenu,COPY_LINK_SELECTOR,resolvePost,resolvePhoto} from './x-dom.js';
 import {createFeedback} from './feedback.js';
 
@@ -10,7 +10,9 @@ export function createContent({window,api,clipboard=window.navigator.clipboard,i
   let settings=null,pending=false,savedPhoto=null,snapshotLocation=null,bypass=null,ownerPort=null,disposed=false,fault=null,share=null,menuObserver=null;
   const snapshot=()=>savedPhoto && snapshotLocation===window.location.href && now()-savedPhoto.capturedAt<=120000?savedPhoto:null;
   const ready=Promise.allSettled([
-    request(api,'settings.get','background').then(value=>{if(!disposed)settings=validateSettings(value);}),
+    // A cold service worker can miss the five-second request timeout. Fall back
+    // to local storage so Copy link rewriting still works on this tab.
+    request(api,'settings.get','background').then(value=>validateSettings(value),async()=>repairSettings((await api.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY]).settings).then(value=>{if(!disposed&&!settings)settings=value;}),
     request(api,'content.ready','background',{documentToken})
   ]);
   function clearShare(){share=null;menuObserver?.disconnect();menuObserver=null;}
@@ -100,8 +102,10 @@ export function createContent({window,api,clipboard=window.navigator.clipboard,i
   const changed=(changes,area)=>{if(area==='local'&&changes[SETTINGS_KEY]){try{settings=validateSettings(changes[SETTINGS_KEY].newValue);}catch{settings=null;}}};
   window.addEventListener('click',click,true);window.addEventListener('contextmenu',context,true);window.addEventListener('keydown',keydown,true);
   api.runtime.onMessage.addListener(onMessage);api.storage.onChanged.addListener(changed);
-  function dispose(){if(disposed)return;disposed=true;savedPhoto=null;clearShare();ownerPort?.disconnect();feedback.dispose();window.removeEventListener('click',click,true);window.removeEventListener('contextmenu',context,true);window.removeEventListener('keydown',keydown,true);window.removeEventListener('pagehide',dispose);api.runtime.onMessage.removeListener(onMessage);api.storage.onChanged.removeListener(changed);}
-  window.addEventListener('pagehide',dispose);
+  function dispose(){if(disposed)return;disposed=true;savedPhoto=null;clearShare();ownerPort?.disconnect();feedback.dispose();window.removeEventListener('click',click,true);window.removeEventListener('contextmenu',context,true);window.removeEventListener('keydown',keydown,true);window.removeEventListener('pagehide',pagehide);api.runtime.onMessage.removeListener(onMessage);api.storage.onChanged.removeListener(changed);}
+  // Keep listeners for back/forward-cache restores; only a real unload disposes.
+  function pagehide(event){savedPhoto=null;clearShare();if(!event.persisted)dispose();}
+  window.addEventListener('pagehide',pagehide);
   return {ready,snapshot,dispose};
 }
 if(typeof window!=='undefined' && getApi()?.runtime?.id)createContent({window,api:getApi()});
